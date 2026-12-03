@@ -3,8 +3,10 @@ The capture view: draws the screen grab scaled to fit, with the translation
 overlay in the selected style. Text boxes can be hovered and clicked, and a
 scanning animation plays while OCR runs.
 """
+import html
+
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QImage, QLinearGradient, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QCursor, QFont, QImage, QLinearGradient, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QSizePolicy, QToolTip, QWidget
 
 from . import overlay, theme
@@ -32,6 +34,7 @@ class Canvas(QWidget):
         self._hover = -1
         self._selected = -1
 
+        self._live = False
         self._busy = False
         self._scan_phase = 0.0
         self._scan_timer = QTimer(self)
@@ -47,8 +50,9 @@ class Canvas(QWidget):
 
     def set_detections(self, detections):
         self._detections = list(detections or [])
-        self._hover = -1
         self._selected = -1
+        # keep hovering whatever is under the mouse (live mode refreshes often)
+        self._hover = self._hit(QPointF(self.mapFromGlobal(QCursor.pos()))) if self.underMouse() else -1
         self._colors = []
         if self._detections and not self._image.isNull():
             arr = overlay.image_to_array(self._image)
@@ -63,6 +67,10 @@ class Canvas(QWidget):
         if index != self._selected:
             self._selected = index
             self.update()
+
+    def set_live(self, live: bool):
+        self._live = live
+        self.update()
 
     def set_busy(self, busy: bool):
         self._busy = busy
@@ -152,9 +160,13 @@ class Canvas(QWidget):
         if idx != self._hover:
             self._hover = idx
             self.setCursor(Qt.CursorShape.PointingHandCursor if idx >= 0 else Qt.CursorShape.ArrowCursor)
-            # outside HOVER style the label covers the original, so show it as a tooltip
+            # outside HOVER style, a tooltip gives the translation with the original under it
             if idx >= 0 and self._style is not OverlayStyle.HOVER:
-                QToolTip.showText(event.globalPosition().toPoint(), self._detections[idx].original, self)
+                d = self._detections[idx]
+                tip = f"<b>{html.escape(d.translated)}</b>"
+                if d.original and d.original != d.translated:
+                    tip += f"<br><span style='color:{theme.MUTED}'>{html.escape(d.original)}</span>"
+                QToolTip.showText(event.globalPosition().toPoint(), tip, self)
             else:
                 QToolTip.hideText()
             self.update()
@@ -199,6 +211,8 @@ class Canvas(QWidget):
         if len(panes) == 2:
             self._paint_pane_tag(p, panes[0][0], "Original")
             self._paint_pane_tag(p, panes[1][0], "Translated")
+        if self._live:
+            self._paint_live_tag(p, panes[-1][0])
 
     def _paint_overlay(self, p: QPainter, pane: QRectF, mode: str):
         style = self._style
@@ -220,12 +234,13 @@ class Canvas(QWidget):
                 overlay.draw_replaced(p, boxes[i], self._detections[i].translated, pane, bg, fg,
                                       self._is_active(i))
         elif style is OverlayStyle.HOVER:
-            for i, box in enumerate(boxes):
-                overlay.draw_outline(p, box, self._is_active(i))
-            active = self._hover if self._hover >= 0 else self._selected
-            if active >= 0:
-                d = self._detections[active]
-                overlay.draw_hover_card(p, boxes[active], d.translated, d.original, pane)
+            # translations everywhere; the box under the mouse peeks at the original
+            for i in self._paint_order():
+                if i == self._hover:
+                    overlay.draw_outline(p, boxes[i], True)
+                else:
+                    overlay.draw_box_label(p, boxes[i], self._detections[i].translated, pane,
+                                           i == self._selected)
 
     def _is_active(self, i: int) -> bool:
         return i == self._hover or i == self._selected
@@ -251,6 +266,23 @@ class Canvas(QWidget):
         p.drawRoundedRect(tag, 10, 10)
         p.setPen(QColor(theme.TEXT))
         p.drawText(tag, Qt.AlignmentFlag.AlignCenter, text)
+
+    def _paint_live_tag(self, p: QPainter, pane: QRectF):
+        font = QFont(theme.ui_font_family())
+        font.setPixelSize(11)
+        font.setWeight(QFont.Weight.Bold)
+        font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.0)
+        p.setFont(font)
+        text = "LIVE"
+        w = p.fontMetrics().horizontalAdvance(text) + 30
+        tag = QRectF(pane.right() - 8 - w, pane.top() + 8, w, 22)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(0, 0, 0, 180))
+        p.drawRoundedRect(tag, 11, 11)
+        p.setBrush(QColor(theme.DANGER))
+        p.drawEllipse(QPointF(tag.left() + 12, tag.center().y()), 4, 4)
+        p.setPen(QColor(theme.TEXT))
+        p.drawText(tag.adjusted(20, 0, -8, 0), Qt.AlignmentFlag.AlignCenter, text)
 
     def _paint_scan(self, p: QPainter, pane: QRectF):
         p.save()

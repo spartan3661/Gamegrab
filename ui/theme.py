@@ -193,6 +193,34 @@ QPushButton#Segment:checked {{
     font-weight: 600;
 }}
 
+/* live mode toggle + delay */
+QPushButton#LiveToggle {{
+    background: transparent;
+    border: none;
+    border-radius: 6px;
+    padding: 5px 11px;
+    color: {MUTED};
+}}
+QPushButton#LiveToggle:hover {{
+    color: {TEXT};
+    background: {SURFACE_2};
+}}
+QPushButton#LiveToggle:checked {{
+    background: rgba(255, 107, 122, 0.16);
+    color: {DANGER};
+    font-weight: 600;
+}}
+QDoubleSpinBox#LiveDelay {{
+    background: transparent;
+    border: none;
+    color: {TEXT};
+    padding: 2px 4px;
+    border-radius: 5px;
+}}
+QDoubleSpinBox#LiveDelay:hover {{
+    background: {SURFACE_2};
+}}
+
 /* inputs */
 QComboBox, QLineEdit {{
     background: {SURFACE_2};

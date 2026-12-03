@@ -8,15 +8,14 @@ Styles:
     BOXES        dark rounded labels over each piece of text
     REPLACE      text painted out with the surrounding colour and the
                  translation written in its place, in a matching colour
-    HOVER        image left clean; boxes are outlined and the translation
-                 (with the original) appears in a card on hover/selection
+    HOVER        translations over the text; pointing at one lifts it to show the original
     SIDE_BY_SIDE original capture next to the REPLACE rendering
 """
 from enum import Enum
 
 import numpy as np
-from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPen
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPen
 
 from . import theme
 
@@ -55,14 +54,13 @@ class OverlayStyle(str, Enum):
         return {
             OverlayStyle.BOXES: "Translations in dark labels over the text",
             OverlayStyle.REPLACE: "Paint over the text and write the translation in its place",
-            OverlayStyle.HOVER: "Keep the capture clean; show a translation when you point at text",
+            OverlayStyle.HOVER: "Translations over the text; point at one to peek at the original",
             OverlayStyle.SIDE_BY_SIDE: "Original capture next to the translated one",
         }[self]
 
 
 # ---- fonts -----------------------------------------------------------------
 _ui_family = None
-_jp_family = None
 
 
 def _overlay_font() -> QFont:
@@ -70,13 +68,6 @@ def _overlay_font() -> QFont:
     if _ui_family is None:
         _ui_family = theme.ui_font_family()
     return QFont(_ui_family)
-
-
-def _jp_font() -> QFont:
-    global _jp_family
-    if _jp_family is None:
-        _jp_family = theme.jp_font_family()
-    return QFont(_jp_family)
 
 
 def _text_size(font: QFont, text: str, width: float) -> QRectF:
@@ -179,16 +170,20 @@ def estimate_colors(arr: np.ndarray, x: int, y: int, w: int, h: int) -> tuple[QC
 
 # ---- painters --------------------------------------------------------------
 def draw_box_label(painter: QPainter, box: QRectF, text: str, bounds: QRectF, active: bool):
-    """BOXES style: dark rounded label."""
+    """BOXES style: dark rounded label. Returns the rect drawn (None if no text)."""
     if not text:
-        return
+        return None
     rect, font = fit_label(box, text, bounds)
     painter.setPen(QPen(ACCENT, 2) if active else QPen(BOX_BORDER, 1))
-    painter.setBrush(BOX_FILL)
+    painter.setBrush(QColor(BOX_FILL.red(), BOX_FILL.green(), BOX_FILL.blue()) if active else BOX_FILL)
+    # grow an active label a little so it fully covers the original glyphs
+    if active:
+        rect = clamp_rect(rect.adjusted(-2, -2, 2, 2), bounds)
     painter.drawRoundedRect(rect, CORNER_RADIUS, CORNER_RADIUS)
     painter.setFont(font)
     painter.setPen(TEXT_COLOR)
     painter.drawText(rect.adjusted(PADDING, PADDING, -PADDING, -PADDING), TEXT_FLAGS, text)
+    return rect
 
 
 def draw_replaced(painter: QPainter, box: QRectF, text: str, bounds: QRectF,
@@ -217,47 +212,3 @@ def draw_outline(painter: QPainter, box: QRectF, active: bool):
     else:
         painter.setPen(QPen(OUTLINE, 1.2))
     painter.drawRoundedRect(box.adjusted(-2, -2, 2, 2), 3, 3)
-
-
-def draw_hover_card(painter: QPainter, box: QRectF, translated: str, original: str, bounds: QRectF):
-    """HOVER style: a card with the translation and the original, beside the box."""
-    pad, gap, max_w = 10, 6, 380
-    t_font = _overlay_font()
-    t_font.setPixelSize(15)
-    o_font = _jp_font()
-    o_font.setPixelSize(12)
-    left = Qt.AlignmentFlag.AlignLeft | Qt.TextFlag.TextWordWrap
-
-    width = min(max_w, bounds.width() - 8)
-    t_need = QFontMetricsF(t_font).boundingRect(QRectF(0, 0, width - 2 * pad, 1e6), left, translated)
-    o_need = QFontMetricsF(o_font).boundingRect(QRectF(0, 0, width - 2 * pad, 1e6), left, original)
-    content_w = max(t_need.width(), o_need.width(), 120)
-    width = min(width, content_w + 2 * pad)
-    height = t_need.height() + 4 + o_need.height() + 2 * pad
-
-    # below the box if it fits, otherwise above, then keep inside bounds
-    x = box.center().x() - width / 2
-    y = box.bottom() + gap
-    if y + height > bounds.bottom() and box.top() - gap - height >= bounds.top():
-        y = box.top() - gap - height
-    card = clamp_rect(QRectF(x, y, width, height), bounds)
-
-    path = QPainterPath()
-    path.addRoundedRect(card, 8, 8)
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor(0, 0, 0, 90))
-    painter.drawPath(path.translated(0, 3))  # soft shadow
-    painter.setBrush(QColor(theme.SURFACE_2))
-    painter.setPen(QPen(QColor(theme.BORDER), 1))
-    painter.drawPath(path)
-    painter.setPen(QPen(ACCENT, 2))
-    painter.drawLine(QPointF(card.left() + 8, card.top() + 1), QPointF(card.right() - 8, card.top() + 1))
-
-    inner = card.adjusted(pad, pad, -pad, -pad)
-    painter.setFont(t_font)
-    painter.setPen(QColor(theme.TEXT))
-    painter.drawText(QRectF(inner.left(), inner.top(), inner.width(), t_need.height()), left, translated)
-    painter.setFont(o_font)
-    painter.setPen(QColor(theme.MUTED))
-    painter.drawText(QRectF(inner.left(), inner.top() + t_need.height() + 4, inner.width(), o_need.height()),
-                     left, original)

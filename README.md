@@ -59,7 +59,9 @@ Use at your own risk, and please report issues if you try it out!
 3. Select a game window from the dropdown.
 4. Click **Grab** (`Ctrl+G`) to capture it.
 5. Click **Translate** (`Ctrl+T`) to read and translate the text.
-6. Switch overlay styles with the buttons at the top right (`Ctrl+1`–`Ctrl+4`). Click a text box or a row in the
+6. Or turn on **Live** (`Ctrl+L`) to keep capturing and translating automatically. Set the delay between
+   captures next to the toggle (type or scroll). Frames that haven't changed since the last translation are skipped.
+7. Switch overlay styles with the buttons at the top right (`Ctrl+1`–`Ctrl+4`). Click a text box or a row in the
    translations panel to highlight it; right-click a row to copy the translation or the original.
 
 ## License
