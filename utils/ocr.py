@@ -1,29 +1,43 @@
 import easyocr
-from PySide6.QtCore import QObject, Signal, Slot, Qt, QRect
-from PySide6.QtGui import QImage, QPainter, QColor, QFont, QFontDatabase, QFontMetrics
+from dataclasses import dataclass
+from PySide6.QtCore import QObject, Signal, Slot
+from PySide6.QtGui import QImage
 from .translator import DeepLTranslator
 import cv2
 import torch
 import numpy as np
 
 
+@dataclass
+class Detection:
+    """
+    One piece of detected text, in source-image pixel coordinates
+    """
+    x: int
+    y: int
+    w: int
+    h: int
+    original: str
+    translated: str
+    conf: float
+
+
 class OCRWorker(QObject):
     """
-    Persistent worker to annotate received QImage using EasyOCR
+    Persistent worker that runs EasyOCR + translation on a received QImage.
+    Drawing is left to the GUI so the overlay can be rendered at display size.
 
     Emits:
-        result_ready (QImage): The image with bounding boxes drawn around detected text.
+        result_ready (list[Detection]): Detected text boxes and their translations.
         error (str): A problem occurred (OCR failed, or translation failed and
-            the original text was drawn instead).
+            the original text is used instead).
         finished (): Emitted when a run ends, whether it succeeded or failed.
     """
     finished = Signal()
-    result_ready = Signal(QImage)
+    result_ready = Signal(list)
     error = Signal(str)
 
-
     def __init__(self):
-        self.available_fonts = QFontDatabase().families()
         """
         Initialize the OCRWorker and load EasyOCR model
         OCR model initialized once for performance
@@ -35,47 +49,22 @@ class OCRWorker(QObject):
             self.reader = easyocr.Reader(['ja','en'])
         self.translator = DeepLTranslator()
 
-    def paintImage(self, input_image, result, translated_texts):
-        qimage = input_image
-        # Paint on the qimage using QPainter
-        painter = QPainter(qimage)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+    @staticmethod
+    def to_detections(merged, translated_texts):
+        """
+        Convert EasyOCR results (4-point polygons) into axis-aligned Detections
+        """
+        detections = []
+        for (box, text, conf), translated in zip(merged, translated_texts):
+            xs = [int(p[0]) for p in box]
+            ys = [int(p[1]) for p in box]
+            x, y = min(xs), min(ys)
+            detections.append(Detection(
+                x=x, y=y, w=max(xs) - x, h=max(ys) - y,
+                original=text, translated=translated, conf=float(conf),
+            ))
+        return detections
 
-        font = QFont("Meiryo", 14)
-        painter.setFont(font)
-
-        # draw bounding box around detected text
-        for (box, text, conf), translated in zip(result, translated_texts):
-            top_left = tuple(map(int, box[0]))
-            bottom_right = tuple(map(int, box[2]))
-            x, y = top_left
-            w = bottom_right[0] - x
-            h = bottom_right[1] - y
-
-            painter.setBrush(QColor(0, 0, 0, 200))
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.drawRect(x, y, w, h)
-
-            font_size = 14
-            font = QFont("Noto Sans JP" if "Noto Sans JP" in self.available_fonts else "Meiryo", font_size)
-            metrics = QFontMetrics(font)
-
-            # shrink font to fit the bounding box
-            while (metrics.horizontalAdvance(translated) > w or metrics.height() > h) and font_size > 1:
-                font_size -= 1
-                font.setPointSize(font_size)
-                metrics = QFontMetrics(font)
-
-            painter.setFont(font)
-            painter.setPen(QColor(255, 255, 255))
-
-            text_rect = QRect(x, y, w, h)
-            painter.drawText(text_rect, Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignHCenter, translated)
-
-        painter.end()
-        return qimage
-    
     def run(self, image):
         result = self.reader.readtext(image, decoder='greedy', 
                                     text_threshold = 0.5, 
@@ -119,7 +108,7 @@ class OCRWorker(QObject):
     @Slot(QImage)
     def run_OCR(self, received_image: QImage):
         """
-        Perform OCR on a received QImage and emit the annotated result.
+        Perform OCR on a received QImage and emit the detected text.
         Always emits finished, and emits error instead of raising, so the GUI
         is never left waiting on a run that died in this thread.
         """
@@ -131,9 +120,8 @@ class OCRWorker(QObject):
             self.finished.emit()
 
     def _run_OCR(self, received_image: QImage):
-        # convert QImage to a format suitable for OCR and drawing
-        received_image = received_image.convertToFormat(QImage.Format.Format_RGBA8888)
-        qimage = received_image.copy()
+        # convert QImage to a format suitable for OCR
+        qimage = received_image.convertToFormat(QImage.Format.Format_RGBA8888)
 
         # convert to NumPy array for EasyOCR
         width = qimage.width()
@@ -169,6 +157,4 @@ class OCRWorker(QObject):
             translated_texts = texts
             self.error.emit(f"Translation failed, showing original text.\n\n{e}")
 
-        edited_image = self.paintImage(qimage, merged, translated_texts)
-
-        self.result_ready.emit(edited_image)
+        self.result_ready.emit(self.to_detections(merged, translated_texts))

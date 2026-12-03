@@ -1,9 +1,10 @@
 from PySide6.QtWidgets import QWidget, QPushButton, QVBoxLayout, QComboBox, QMessageBox, QHBoxLayout, QLabel, QSizePolicy
-from PySide6.QtGui import QPixmap, QResizeEvent, QImage
+from PySide6.QtGui import QResizeEvent, QImage
 from PySide6.QtCore import Qt, QThread, Signal
 from utils.ocr import OCRWorker
 from utils import tools
 from .settings_dialog import SettingsDialog
+from .overlay import render_view
 
 class Monitor(QWidget):
     """
@@ -18,7 +19,7 @@ class Monitor(QWidget):
         super().__init__()
 
         self.original_image = QImage()  # last screen grab
-        self.ocr_image = QImage()       # last screen grab with translation overlay
+        self.detections = []            # OCR results for original_image (list[Detection])
 
         self.ocr_running = False
         self._ocr_source = None         # the grab the current OCR run was started on
@@ -74,32 +75,27 @@ class Monitor(QWidget):
             return
 
         self.original_image = image
-        self.ocr_image = QImage()   # old overlay no longer matches the new grab
+        self.detections = []        # old overlay no longer matches the new grab
         self.rescale_pixmap()
 
         # OCR becomes available once there is an image, but not mid-run
         if not self.ocr_running:
             self.ocr_button.setEnabled(True)
 
-    def current_image(self) -> QImage:
-        """
-        The image that should be on screen: the OCR overlay if there is one,
-        otherwise the raw screen grab
-        """
-        return self.ocr_image if not self.ocr_image.isNull() else self.original_image
-
     def rescale_pixmap(self):
-        image = self.current_image()
-        if image.isNull():
+        """
+        Redraw the screen grab (plus any translation overlay) at the label's size
+        """
+        if self.original_image.isNull():
             return
         target = self.display_label.contentsRect().size()  # new layouted size
         if target.width() <= 0 or target.height() <= 0:
             return
-        pm = QPixmap.fromImage(image)
-        self.display_label.setPixmap(pm.scaled(
+        self.display_label.setPixmap(render_view(
+            self.original_image,
+            self.detections,
             target,
-            Qt.AspectRatioMode.KeepAspectRatio,
-            Qt.TransformationMode.SmoothTransformation
+            self.display_label.devicePixelRatioF(),
         ))
 
     def resizeEvent(self, event: QResizeEvent):
@@ -173,14 +169,16 @@ class Monitor(QWidget):
         self._ocr_source = self.original_image
         self.start_OCR_signal.emit(self.original_image)
 
-    def process_OCR(self, out_image):
+    def process_OCR(self, detections):
         """
-        Display the annotated image received from OCRWorker
+        Display the text detections received from OCRWorker
         """
         if self._ocr_source is not self.original_image:
             return  # a new screen grab happened mid-run; this result is stale
-        self.ocr_image = out_image
+        self.detections = detections
         self.rescale_pixmap()
+        if not detections:
+            QMessageBox.information(self, "OCR", "No text detected.")
 
     def on_OCR_error(self, message):
         QMessageBox.warning(self, "OCR", message)
