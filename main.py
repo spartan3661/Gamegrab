@@ -1,20 +1,19 @@
-from PySide6.QtWidgets import QApplication, QMainWindow
-from ui.home import Monitor
+from PySide6.QtWidgets import QApplication
+from ui.home import MainWindow
+from ui.theme import apply_theme
 import sys
 
 
 def main():
     app = QApplication(sys.argv)
+    app.setApplicationName("Gamegrab")
+    apply_theme(app)
 
-    window = QMainWindow()
-    window.setWindowTitle("OCR")
-    window.resize(600, 600)
-    monitor = Monitor()
+    window = MainWindow()
 
     # stop the OCR worker thread cleanly on exit
-    app.aboutToQuit.connect(monitor.shutdown)
+    app.aboutToQuit.connect(window.shutdown)
 
-    window.setCentralWidget(monitor)
     window.show()
     return app.exec()
 

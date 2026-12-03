@@ -17,7 +17,8 @@ It is not a full-fledged app — expect bugs, missing features, and breaking cha
 Use at your own risk, and please report issues if you try it out!
 
 ## Features
-- Simple PySide6 GUI with screenshot, refresh, OCR, and API settings.
+- Dark-themed PySide6 GUI with a translations panel, keyboard shortcuts, and status bar.
+- Four overlay styles: **Boxes**, **Replace** (paints the translation over the original text), **Hover**, and **Side by side**.
 - EasyOCR with GPU acceleration.
 - DeepL integration.
 - Captures any window including games.
@@ -56,8 +57,10 @@ Use at your own risk, and please report issues if you try it out!
 1. Launch the app with `python main.py` from project directory.
 2. Add a DeepL API key in **Settings** to enable translation.
 3. Select a game window from the dropdown.
-4. Click **Screen Grab** to capture it.
-5. Click **OCR** to recognize text.
+4. Click **Grab** (`Ctrl+G`) to capture it.
+5. Click **Translate** (`Ctrl+T`) to read and translate the text.
+6. Switch overlay styles with the buttons at the top right (`Ctrl+1`–`Ctrl+4`). Click a text box or a row in the
+   translations panel to highlight it; right-click a row to copy the translation or the original.
 
 ## License
 
