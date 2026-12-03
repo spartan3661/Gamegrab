@@ -13,12 +13,13 @@ class OCRWorker(QObject):
 
     Emits:
         result_ready (QImage): The image with bounding boxes drawn around detected text.
-        finished (): Signal emitted when OCR processing is complete.
-        running (): Optional signal indicating OCR is in progress.
+        error (str): A problem occurred (OCR failed, or translation failed and
+            the original text was drawn instead).
+        finished (): Emitted when a run ends, whether it succeeded or failed.
     """
     finished = Signal()
-    running = Signal()
     result_ready = Signal(QImage)
+    error = Signal(str)
 
 
     def __init__(self):
@@ -119,7 +120,17 @@ class OCRWorker(QObject):
     def run_OCR(self, received_image: QImage):
         """
         Perform OCR on a received QImage and emit the annotated result.
+        Always emits finished, and emits error instead of raising, so the GUI
+        is never left waiting on a run that died in this thread.
         """
+        try:
+            self._run_OCR(received_image)
+        except Exception as e:
+            self.error.emit(f"OCR failed: {e}")
+        finally:
+            self.finished.emit()
+
+    def _run_OCR(self, received_image: QImage):
         # convert QImage to a format suitable for OCR and drawing
         received_image = received_image.convertToFormat(QImage.Format.Format_RGBA8888)
         qimage = received_image.copy()
@@ -150,10 +161,14 @@ class OCRWorker(QObject):
                 seen[t] = len(uniq_order)
                 uniq_order.append(t)
         # batch translate
-        translated_uniq = self.translator.translate_many(uniq_order, target_lang="EN-US")
-        translated_texts = [translated_uniq[seen[t]] for t in texts]
+        try:
+            translated_uniq = self.translator.translate_many(uniq_order, target_lang="EN-US")
+            translated_texts = [translated_uniq[seen[t]] for t in texts]
+        except Exception as e:
+            # still show the OCR boxes with the original text
+            translated_texts = texts
+            self.error.emit(f"Translation failed, showing original text.\n\n{e}")
 
         edited_image = self.paintImage(qimage, merged, translated_texts)
 
         self.result_ready.emit(edited_image)
-        self.finished.emit()

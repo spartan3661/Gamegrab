@@ -65,12 +65,12 @@ def screen_list():
     return gw.getAllTitles()
 
 def capture_screen(screen):
-    target_window = gw.getWindowsWithTitle(screen)[0]
+    # getWindowsWithTitle does substring matching, so filter for an exact title
+    matches = [w for w in gw.getWindowsWithTitle(screen) if w.title == screen]
+    if not matches:
+        raise RuntimeError(f"No window matching: {screen!r}")
 
-    if not target_window:
-        raise RuntimeError(f"No window matching: {target_window}")
-    
-    hwnd = target_window._hWnd
+    hwnd = matches[0]._hWnd
 
     return capture_hwnd_to_image(hwnd)
 
